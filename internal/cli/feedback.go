@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"uspto-tsdr-pp-cli/internal/cliutil"
 )
 
 // FeedbackEntry is one line in the local feedback ledger. Every run of
@@ -72,6 +74,10 @@ func appendFeedback(entry FeedbackEntry) error {
 }
 
 func postFeedback(url string, entry FeedbackEntry) error {
+	// PATCH: refuse plaintext USPTO_TSDR_FEEDBACK_ENDPOINT (loopback excepted).
+	if err := cliutil.ValidateRemoteURL(url); err != nil {
+		return fmt.Errorf("USPTO_TSDR_FEEDBACK_ENDPOINT: %w", err)
+	}
 	body, err := json.Marshal(entry)
 	if err != nil {
 		return err
@@ -82,7 +88,8 @@ func postFeedback(url string, entry FeedbackEntry) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "uspto-tsdr-pp-cli/feedback")
-	client := &http.Client{Timeout: 15 * time.Second}
+	// PATCH: shared hardened TLS transport instead of a default-config client.
+	client := cliutil.NewHTTPClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("posting feedback: %w", err)

@@ -53,8 +53,8 @@ const (
 //
 // Use this from any doctor or health-check command that does
 // per-source reachability fan-out, with the same client that the real
-// fetch path uses (typically a Surf-Chrome client built via
-// surf.NewClient().Builder().Impersonate().Chrome().Build()). Probe
+// fetch path uses (in this CLI, client.Client.HTTPClient, which runs on
+// the hardened transport from tls.go). Probe
 // drift between the doctor probe and the fetch path is the bug class
 // this helper exists to prevent.
 //
@@ -67,11 +67,11 @@ const (
 //     response is reported via status/code with err == nil.
 func ProbeReachable(ctx context.Context, client *http.Client, url string) (status string, code int, err error) {
 	if client == nil {
-		// Build a copy of DefaultClient with a bounded timeout — the
-		// global DefaultClient has none, so a nil-client probe against
-		// a slow host would hang. Callers passing their own client are
-		// expected to set Timeout themselves.
-		client = &http.Client{Timeout: defaultProbeTimeout}
+		// Bounded timeout: a nil-client probe against a slow host would
+		// otherwise hang. Callers passing their own client are expected
+		// to set Timeout themselves.
+		// PATCH: use the shared hardened TLS transport, not DefaultTransport.
+		client = NewHTTPClient(defaultProbeTimeout)
 	}
 	req, reqErr := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if reqErr != nil {

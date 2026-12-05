@@ -12,13 +12,13 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
-	"github.com/enetx/surf"
 
 	"uspto-tsdr-pp-cli/internal/cliutil"
 	"uspto-tsdr-pp-cli/internal/config"
@@ -48,21 +48,16 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("%s %s returned HTTP %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
 }
 
+// PATCH: stdlib client on the shared hardened transport (TLS 1.3 floor,
+// verified certificates, PQC-first KEX). Replaces surf Chrome impersonation,
+// which built a utls config with InsecureSkipVerify: true because
+// .SecureTLS() was never called. The cookie jar mirrors surf's Session().
 func newHTTPClient(timeout time.Duration, jar http.CookieJar) *http.Client {
-	builder := surf.NewClient().
-		Builder().
-		Impersonate().
-		Chrome().
-		Timeout(timeout)
+	httpClient := cliutil.NewHTTPClient(timeout)
 	if jar == nil {
-		builder = builder.Session()
+		jar, _ = cookiejar.New(nil)
 	}
-	surfClient := builder.Build().Unwrap()
-	httpClient := surfClient.Std()
-	httpClient.Timeout = timeout
-	if jar != nil {
-		httpClient.Jar = jar
-	}
+	httpClient.Jar = jar
 	return httpClient
 }
 
@@ -102,11 +97,9 @@ func (c *Client) GetWithHeaders(path string, params map[string]string, headers m
 	return result, err
 }
 
-// PATCH: GetJSON makes a GET with Accept: application/json using a plain
-// net/http client. The surf-impersonated client sets Chrome-like Accept
-// headers that override ours, causing content-negotiating APIs (like TSDR)
-// to return XML instead of JSON. This bypasses surf for requests that
-// require reliable JSON content negotiation.
+// PATCH: GetJSON makes a GET with Accept: application/json. It originally
+// bypassed the surf client because surf's Chrome headers overrode Accept and
+// TSDR returned XML. surf is gone; it now shares the hardened transport.
 func (c *Client) GetJSON(path string, params map[string]string) (json.RawMessage, error) {
 	if !c.NoCache && !c.DryRun && c.cacheDir != "" {
 		if cached, ok := c.readCache(path, params); ok {
@@ -146,10 +139,9 @@ func (c *Client) GetJSON(path string, params map[string]string) (json.RawMessage
 	// Re-force Accept after config headers to ensure it isn't overridden
 	req.Header.Set("Accept", "application/json")
 
-	plainClient := &http.Client{Timeout: 30 * time.Second}
 	c.limiter.Wait()
 
-	resp, err := plainClient.Do(req)
+	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", path, err)
 	}
