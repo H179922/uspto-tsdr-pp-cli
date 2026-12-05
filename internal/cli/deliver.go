@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"uspto-tsdr-pp-cli/internal/cliutil"
 )
 
 // DeliverSink describes where command output should be routed when
@@ -44,8 +46,10 @@ func ParseDeliverSink(spec string) (DeliverSink, error) {
 			return DeliverSink{}, fmt.Errorf("--deliver file:<path> requires a path")
 		}
 	case "webhook":
-		if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
-			return DeliverSink{}, fmt.Errorf("--deliver webhook:<url> requires an http:// or https:// URL, got %q", target)
+		// PATCH: require https:// (plain http:// only for loopback) so command
+		// output is never POSTed in cleartext across the network.
+		if err := cliutil.ValidateRemoteURL(target); err != nil {
+			return DeliverSink{}, fmt.Errorf("--deliver webhook:<url>: %w", err)
 		}
 	default:
 		return DeliverSink{}, fmt.Errorf("unknown --deliver scheme %q (supported: stdout, file, webhook)", scheme)
@@ -89,6 +93,11 @@ func deliverFile(path string, body []byte) error {
 }
 
 func deliverWebhook(url string, body []byte, compact bool) error {
+	// PATCH: re-check here too; Deliver is exported and a DeliverSink can be
+	// built without ParseDeliverSink.
+	if err := cliutil.ValidateRemoteURL(url); err != nil {
+		return fmt.Errorf("webhook: %w", err)
+	}
 	contentType := "application/json"
 	if compact {
 		contentType = "application/x-ndjson"
@@ -100,7 +109,8 @@ func deliverWebhook(url string, body []byte, compact bool) error {
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", "uspto-tsdr-pp-cli/deliver")
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	// PATCH: shared hardened TLS transport instead of a default-config client.
+	client := cliutil.NewHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("posting to webhook: %w", err)

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "applied_at": "2026-12-05",
+  "base_run_id": "20260509-135942",
+  "base_printing_press_version": "4.2.0",
+  "patches": [
+    {
+      "id": "getjson-accept-json",
+      "summary": "GetJSON sends Accept: application/json and re-forces it after config headers.",
+      "reason": "TSDR content-negotiates and returned XML when Chrome-style Accept headers won. Pre-existing patch, catalogued here for the first time.",
+      "files": ["internal/client/client.go"]
+    },
+    {
+      "id": "stdlib-hardened-tls-transport",
+      "summary": "Replace the surf/utls Chrome-impersonation client with one shared stdlib transport: TLS 1.3 minimum, certificate verification on, curves X25519MLKEM768 > SecP384r1MLKEM1024 > P-384.",
+      "reason": "surf v1.0.199 without .SecureTLS() sets InsecureSkipVerify: true, disabling all certificate and hostname checks; surf's enetx/http2 dependency also fails to compile on Go 1.27.",
+      "files": ["internal/cliutil/tls.go", "internal/client/client.go", "internal/cli/deliver.go", "internal/cli/feedback.go", "internal/cliutil/probe.go", "go.mod", "go.sum"],
+      "validated_outcome": "Live 2026-12-05: tsdrapi.uspto.gov rejects both hybrid ML-KEM groups and negotiates TLS 1.3 on P-384 with a verified chain; plain stdlib gets the same HTTP 401 API-key response as before."
+    },
+    {
+      "id": "reject-plaintext-http-urls",
+      "summary": "base_url / USPTO_TSDR_BASE_URL, --deliver webhook:, and USPTO_TSDR_FEEDBACK_ENDPOINT must be https://; http:// allowed only for localhost, 127.0.0.0/8 and ::1.",
+      "reason": "base_url carries the USPTO API key header and webhooks carry command output; a plaintext override would send both in cleartext.",
+      "files": ["internal/cliutil/tls.go", "internal/config/config.go", "internal/cli/deliver.go", "internal/cli/feedback.go"]
+    }
+  ]
+}

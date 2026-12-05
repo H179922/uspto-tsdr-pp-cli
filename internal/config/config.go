@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"uspto-tsdr-pp-cli/internal/cliutil"
 )
 
 type Config struct {
@@ -74,6 +76,11 @@ func Load(configPath string) (*Config, error) {
 	// Base URL override (used by printing-press verify to point at mock/test servers)
 	if v := os.Getenv("USPTO_TSDR_BASE_URL"); v != "" {
 		cfg.BaseURL = v
+	}
+	// PATCH: base_url (config file or USPTO_TSDR_BASE_URL) carries the API
+	// key header, so require https://; plain http:// only for loopback mocks.
+	if err := cliutil.ValidateRemoteURL(cfg.BaseURL); err != nil {
+		return nil, fmt.Errorf("base_url: %w", err)
 	}
 	return cfg, nil
 }
