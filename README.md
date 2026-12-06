@@ -29,6 +29,33 @@ The generated install path is category-agnostic until this CLI is published. If 
 
 Download a pre-built binary for your platform from the [latest release](https://github.com/mvanhorn/printing-press-library/releases/tag/uspto-tsdr-current). On macOS, clear the Gatekeeper quarantine: `xattr -d com.apple.quarantine <binary>`. On Unix, mark it executable: `chmod +x <binary>`.
 
+### Verifying releases
+
+Releases built from this repository (`H179922/uspto-tsdr-pp-cli`, tags `v*`) by `.github/workflows/release.yml` are signed and attested. This does not cover binaries from other distribution channels, such as the printing-press-library release linked above.
+
+Each release ships `checksums.txt` (SHA-256 of every archive) and `checksums.txt.sigstore.json`, a Sigstore bundle produced by `cosign sign-blob` with a keyless certificate tied to the release workflow. Download both, plus your archive, then:
+
+```bash
+TAG=v1.2.3   # the release you downloaded
+
+# 1. The checksum list was signed by this repo's release workflow for that tag.
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/H179922/uspto-tsdr-pp-cli/.github/workflows/release.yml@refs/tags/${TAG}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+
+# 2. Your archive matches the signed list.
+sha256sum --ignore-missing -c checksums.txt     # macOS: shasum -a 256 --ignore-missing -c checksums.txt
+
+# 3. GitHub build provenance (SLSA) for the archive.
+gh attestation verify uspto-tsdr-pp-cli_<version>_<os>_<arch>.tar.gz \
+  --repo H179922/uspto-tsdr-pp-cli \
+  --signer-workflow H179922/uspto-tsdr-pp-cli/.github/workflows/release.yml
+```
+
+Cryptography status, stated plainly: Sigstore keyless signing (Fulcio certificates and the Rekor log) and GitHub attestations currently use classical ECDSA P-256. These signatures are not post-quantum. This is transitional: we will move to FIPS 204 ML-DSA once Sigstore and Cosign support it. The release workflow also refuses to ship a build whose `DefaultGODEBUG` contains `tlsmlkem=0`, so released binaries keep Go's hybrid X25519MLKEM768 TLS key exchange enabled.
+
 <!-- pp-hermes-install-anchor -->
 ## Install for Hermes
 

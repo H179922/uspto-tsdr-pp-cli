@@ -22,6 +22,13 @@
       "summary": "base_url / USPTO_TSDR_BASE_URL, --deliver webhook:, and USPTO_TSDR_FEEDBACK_ENDPOINT must be https://; http:// allowed only for localhost, 127.0.0.0/8 and ::1.",
       "reason": "base_url carries the USPTO API key header and webhooks carry command output; a plaintext override would send both in cleartext.",
       "files": ["internal/cliutil/tls.go", "internal/config/config.go", "internal/cli/deliver.go", "internal/cli/feedback.go"]
+    },
+    {
+      "id": "release-signing-cosign-attest",
+      "summary": "GoReleaser signs checksums.txt with cosign (Sigstore bundle checksums.txt.sigstore.json); a new SHA-pinned release.yml gates on DefaultGODEBUG lacking tlsmlkem=0, verifies the signature, and attests build provenance.",
+      "reason": "Releases had no signatures or provenance. Sigstore keyless is classical ECDSA P-256 today; move to ML-DSA once Sigstore/Cosign support it.",
+      "files": [".goreleaser.yaml", ".github/workflows/release.yml", "README.md"],
+      "validated_outcome": "2026-12-05, goreleaser 2.20.4 snapshot signed with a throwaway P-384 key (cosign v3.1.6): verify-blob OK on checksums.txt, fails on a one-byte tampered copy. PQC gate fails when go.mod sets godebug tlsmlkem=0."
     }
   ]
 }

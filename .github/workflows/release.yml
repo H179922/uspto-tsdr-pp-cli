@@ -1,0 +1,88 @@
+# Release: build with GoReleaser, sign checksums.txt with Sigstore cosign
+# (keyless, GitHub OIDC), and attest SLSA build provenance for every archive.
+#
+# Tag push (v*)       -> full release, published to GitHub Releases.
+# workflow_dispatch   -> dry run: snapshot build + keyless signing + verify,
+#                        nothing published and no attestation stored.
+#
+# Sigstore Fulcio keyless certificates are currently classical ECDSA P-256.
+# That is transitional until Sigstore/Cosign supports FIPS 204 ML-DSA.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write       # create the GitHub Release and upload assets
+      id-token: write       # Fulcio keyless signing + attestation OIDC
+      attestations: write   # actions/attest-build-provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.3"
+          check-latest: false
+
+      - name: Test
+        run: |
+          go build ./...
+          go test ./...
+
+      # The release must keep Go's default hybrid post-quantum key exchange
+      # (X25519MLKEM768). A godebug/go-directive change that sets tlsmlkem=0
+      # would silently disable it, so refuse to release if it appears.
+      - name: PQC gate (DefaultGODEBUG must not contain tlsmlkem=0)
+        run: |
+          godebug="$(go list -f '{{.ImportPath}}: {{.DefaultGODEBUG}}' ./cmd/...)"
+          echo "$godebug"
+          if echo "$godebug" | grep -q 'tlsmlkem=0'; then
+            echo "::error::tlsmlkem=0 found in DefaultGODEBUG; post-quantum TLS key exchange would be disabled"
+            exit 1
+          fi
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Homebrew is skipped: the h179922/homebrew-tap repo does not exist and
+      # GITHUB_TOKEN cannot push to another repository.
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: >-
+            release --clean --skip=homebrew
+            ${{ github.event_name == 'workflow_dispatch' && '--snapshot' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify checksums.txt signature
+        env:
+          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
+        run: |
+          cosign verify-blob \
+            --bundle dist/checksums.txt.sigstore.json \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            dist/checksums.txt
+
+      - name: Attest build provenance
+        if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt

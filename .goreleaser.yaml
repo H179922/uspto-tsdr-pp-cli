@@ -49,3 +49,17 @@ brews:
     install: |
       bin.install "uspto-tsdr-pp-cli"
       bin.install "uspto-tsdr-pp-mcp"
+# PATCH: sign checksums.txt with Sigstore cosign (keyless in CI) -> checksums.txt.sigstore.json.
+# Every archive is listed in checksums.txt, so one bundle covers all of them.
+# Fulcio keyless certificates are currently classical ECDSA P-256; this is
+# transitional until Sigstore/Cosign ships FIPS 204 ML-DSA. See README "Verifying releases".
+signs:
+  - id: checksums-cosign
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--yes"
+      - "--bundle=${signature}"
+      - "${artifact}"
